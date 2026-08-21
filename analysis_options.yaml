@@ -1,0 +1,6 @@
+include: package:lints/recommended.yaml
+
+linter:
+  rules:
+    - type_annotate_public_apis
+    - unawaited_futures
