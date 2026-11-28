@@ -33,6 +33,21 @@ const String kDefaultNeSymbol = 'रु.';
 /// Default symbol for the *WithSymbol English variant.
 const String kDefaultEnSymbol = 'Rs.';
 
+/// Largest value the Indian scale ladder can spell out: 99 महाशंख … 99 हजार 999
+/// (i.e. 10²¹ − 1). Anything larger needs a scale name this ladder does not
+/// have, so it is rejected loudly instead of producing a broken sentence.
+final BigInt _maxSpellable = BigInt.parse('999999999999999999999');
+
+/// Throw a descriptive error for values the scale ladder cannot represent.
+void _assertSpellable(BigInt abs, String fnName) {
+  if (abs > _maxSpellable) {
+    throw RangeError(
+      '$fnName: $abs is beyond the महाशंख scale ladder '
+      '(maximum $_maxSpellable)',
+    );
+  }
+}
+
 // ─── Nepali words ───
 
 /// Convert 0–99 to Nepali words via the lookup table.
@@ -60,9 +75,13 @@ String _neUnder1000(int n) {
 /// using the Indian scale ladder (हजार, लाख, करोड, अर्ब, …, महाशंख).
 ///
 /// Negative inputs are prefixed with `ऋणात्मक`.
+///
+/// Values beyond the महाशंख ladder (10²¹ − 1) are rejected with a
+/// [RangeError] instead of producing a broken sentence.
 String toNepaliWords(Object value) {
   if (value is num) ensureFiniteNumber(value, 'toNepaliWords');
   final r = absBigInt(value);
+  _assertSpellable(r.abs, 'toNepaliWords');
   if (r.abs == BigInt.zero) return kNepaliOnes[0]; // शून्य
   final groups = splitIndianGroups(r.abs);
   final parts = <String>[];
@@ -111,8 +130,7 @@ String toNepaliCurrencyWordsBare(num amount) {
 String toNepaliCurrencyWordsWithSymbol(
   num amount, [
   String symbol = kDefaultNeSymbol,
-]) =>
-    '$symbol ${toNepaliCurrencyWords(amount)}';
+]) => '$symbol ${toNepaliCurrencyWords(amount)}';
 
 String _formatNeCurrencyWords(
   RupeePaisa split,
@@ -141,7 +159,9 @@ String _enUnder100(int n) {
   if (n < 20) return kEnglishOnes[n];
   final tens = n ~/ 10;
   final ones = n % 10;
-  return ones == 0 ? kEnglishTens[tens] : '${kEnglishTens[tens]}-${kEnglishOnes[ones]}';
+  return ones == 0
+      ? kEnglishTens[tens]
+      : '${kEnglishTens[tens]}-${kEnglishOnes[ones]}';
 }
 
 /// Convert 0–999 to English words.
@@ -163,9 +183,13 @@ String _enUnder1000(int n) {
 ///
 /// For Western-style English (`million`, `billion`), use a dedicated package —
 /// this library is intentionally Nepali/Indian-focused.
+///
+/// Values beyond the महाशंख ladder (10²¹ − 1) are rejected with a
+/// [RangeError] instead of producing a broken sentence.
 String toEnglishWordsNepaliSystem(Object value) {
   if (value is num) ensureFiniteNumber(value, 'toEnglishWordsNepaliSystem');
   final r = absBigInt(value);
+  _assertSpellable(r.abs, 'toEnglishWordsNepaliSystem');
   if (r.abs == BigInt.zero) return kEnglishOnes[0]; // zero
   final groups = splitIndianGroups(r.abs);
   final parts = <String>[];
@@ -211,8 +235,7 @@ String toEnglishCurrencyWordsBare(num amount) {
 String toEnglishCurrencyWordsWithSymbol(
   num amount, [
   String symbol = kDefaultEnSymbol,
-]) =>
-    '$symbol ${toEnglishCurrencyWordsNepaliSystem(amount)}';
+]) => '$symbol ${toEnglishCurrencyWordsNepaliSystem(amount)}';
 
 String _formatEnCurrencyWords(
   RupeePaisa split,

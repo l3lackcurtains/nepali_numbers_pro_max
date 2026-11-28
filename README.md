@@ -104,6 +104,23 @@ Pass `BigInt` for values beyond double precision (±2⁵³).
 All money math happens in integer paisa (BigInt), so `0.1 + 0.2` is exactly
 `0.3` and bill splits never lose a paisa.
 
+## Public types
+
+Every public type is exported from `package:nepali_numbers_pro_max/nepali_numbers_pro_max.dart`:
+
+```dart
+import 'package:nepali_numbers_pro_max/nepali_numbers_pro_max.dart';
+
+NepaliScale         // one rung of the Indian scale ladder
+RupeePaisa          // { rupee, paisa, negative }
+ParsedAmount        // result of parseAmount()
+NepaliFractionWord  // a fraction word + its denominator
+RoundingMode        // halfUp · halfEven · halfDown · ceil · floor · trunc
+DigitScript         // ascii · devanagari
+NprSymbolPosition   // prefix · suffix
+GroupingComparison  // { nepali, western }
+```
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

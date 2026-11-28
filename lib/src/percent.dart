@@ -10,6 +10,7 @@
 
 library;
 
+import 'decimal.dart';
 import 'digits.dart';
 import 'round.dart';
 import 'types.dart';
@@ -23,20 +24,35 @@ String formatPercent(num value, {int precision = 0, String symbol = '%'}) {
 }
 
 /// Devanagari percentage formatter (digits in Devanagari, ASCII `%`).
-String formatPercentDevanagari(num value,
-        {int precision = 0, String symbol = '%'}) =>
-    toDevanagariDigits(formatPercent(value, precision: precision, symbol: symbol));
+String formatPercentDevanagari(
+  num value, {
+  int precision = 0,
+  String symbol = '%',
+}) => toDevanagariDigits(
+  formatPercent(value, precision: precision, symbol: symbol),
+);
+
+/// Split a percentage value into its integer part and its decimal digits.
+/// Uses the decimal representation of the number, so values in exponent
+/// notation (`1e-7`) are handled as well.
+({num intPart, String decimals}) _splitPercent(num value) {
+  final parts = toDecimalParts(value);
+  final magnitude = double.parse(parts.intPart);
+  return (
+    intPart: parts.negative ? -magnitude : magnitude,
+    decimals: parts.fracPart,
+  );
+}
 
 /// Nepali words for a percentage value.
 String percentToNepaliWords(num value) {
   ensureFiniteNumber(value, 'percentToNepaliWords');
-  if (value != value.truncate()) {
+  if (value != value.roundToDouble()) {
     // Nepali commonly says e.g. "पच्चीस दशमलव पाँच प्रतिशत".
-    final intPart = value.truncate();
-    final decimals = jsNumToString(value).split('.')[1];
-    var out = '${toNepaliWords(intPart)} दशमलव';
-    for (var i = 0; i < decimals.length; i++) {
-      out += ' ${toNepaliWords(int.parse(decimals[i]))}';
+    final split = _splitPercent(value);
+    var out = '${toNepaliWords(split.intPart)} दशमलव';
+    for (var i = 0; i < split.decimals.length; i++) {
+      out += ' ${toNepaliWords(int.parse(split.decimals[i]))}';
     }
     return '$out प्रतिशत';
   }
@@ -46,12 +62,11 @@ String percentToNepaliWords(num value) {
 /// English (Indian-system) words for a percentage value.
 String percentToEnglishWords(num value) {
   ensureFiniteNumber(value, 'percentToEnglishWords');
-  if (value != value.truncate()) {
-    final intPart = value.truncate();
-    final decimals = jsNumToString(value).split('.')[1];
-    var out = '${toEnglishWordsNepaliSystem(intPart)} point';
-    for (var i = 0; i < decimals.length; i++) {
-      out += ' ${toEnglishWordsNepaliSystem(int.parse(decimals[i]))}';
+  if (value != value.roundToDouble()) {
+    final split = _splitPercent(value);
+    var out = '${toEnglishWordsNepaliSystem(split.intPart)} point';
+    for (var i = 0; i < split.decimals.length; i++) {
+      out += ' ${toEnglishWordsNepaliSystem(int.parse(split.decimals[i]))}';
     }
     return '$out percent';
   }

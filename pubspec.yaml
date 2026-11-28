@@ -1,10 +1,9 @@
 name: nepali_numbers_pro_max
-description: >
-  Production-grade Nepali number / NPR currency library for Dart & Flutter.
-  Devanagari ↔ ASCII digits, Indian-style lakh/crore/arab grouping, NPR
-  formatting, number → words (एक करोड पच्चीस लाख…), words → number, ordinals,
-  fractions, compact form, paisa-safe BigInt math, and percentages. Zero deps.
-version: 1.0.0
+description: >-
+  Production-grade Nepali number & NPR currency library for Dart & Flutter.
+  Devanagari digits, lakh/crore grouping, number ↔ words, ordinals, fractions,
+  compact, paisa-safe math.
+version: 2.0.0
 homepage: https://github.com/l3lackcurtains/nepali_numbers_pro_max
 repository: https://github.com/l3lackcurtains/nepali_numbers_pro_max
 issue_tracker: https://github.com/l3lackcurtains/nepali_numbers_pro_max/issues
@@ -15,10 +14,11 @@ topics:
   - currency
   - devanagari
   - npr
+  - number-to-words
 
 environment:
-  sdk: ">=3.0.0 <4.0.0"
+  sdk: ">=3.8.0 <4.0.0"
 
 dev_dependencies:
-  test: ^1.24.0
-  lints: ^3.0.0
+  test: ^1.31.0
+  lints: ^6.1.0

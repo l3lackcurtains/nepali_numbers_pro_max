@@ -28,7 +28,7 @@
 /// toNepaliCurrencyWords(1234.56);
 /// // 'एक हजार दुई सय चौँतीस रुपैयाँ छपन्न पैसा मात्र'
 /// ```
-library nepali_numbers_pro_max;
+library;
 
 // ─── Types & enums ───
 export 'src/types.dart';

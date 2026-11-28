@@ -14,6 +14,7 @@
 library;
 
 import 'currency.dart' as fx;
+import 'decimal.dart';
 import 'parse.dart';
 import 'round.dart';
 import 'types.dart';
@@ -38,12 +39,24 @@ class NepaliMoney implements Comparable<NepaliMoney> {
   factory NepaliMoney.fromRupees(num rupee) =>
       NepaliMoney._(rupeeToPaisa(rupee));
 
-  /// Construct from integer paisa (BigInt or int).
+  /// Construct from integer paisa (BigInt, int, or an integral number).
+  ///
+  /// Non-integer amounts are rejected — paisa is the smallest unit this
+  /// class can represent.
   factory NepaliMoney.fromPaisa(Object paisa) {
     if (paisa is BigInt) return NepaliMoney._(paisa);
     if (paisa is int) return NepaliMoney._(BigInt.from(paisa));
+    if (paisa is num) {
+      if (paisa != paisa.roundToDouble()) {
+        throw RangeError(
+          'fromPaisa: expected an integer number of paisa, got $paisa',
+        );
+      }
+      return NepaliMoney._(BigInt.from(paisa));
+    }
     throw ArgumentError(
-      'fromPaisa: expected BigInt or int, got ${paisa.runtimeType}',
+      'fromPaisa: expected BigInt, int, or an integral number, '
+      'got ${paisa.runtimeType}',
     );
   }
 
@@ -66,7 +79,18 @@ class NepaliMoney implements Comparable<NepaliMoney> {
   bool get isZero => paisa == BigInt.zero;
 
   /// Structured `RupeePaisa` split.
-  RupeePaisa split() => splitRupeePaisa(rupees);
+  ///
+  /// The split is computed from the underlying paisa, so no precision is
+  /// lost on the way through a floating-point rupee value.
+  RupeePaisa split() {
+    final negative = paisa.isNegative;
+    final abs = negative ? -paisa : paisa;
+    return RupeePaisa(
+      abs ~/ BigInt.from(100),
+      (abs % BigInt.from(100)).toInt(),
+      negative,
+    );
+  }
 
   // ─── Arithmetic (immutable) ───
 
@@ -83,22 +107,38 @@ class NepaliMoney implements Comparable<NepaliMoney> {
   }
 
   /// Multiply by a scalar [factor]; result rounds to paisa.
+  ///
+  /// The multiplication runs in paisa space with exact BigInt maths, so
+  /// large amounts keep every paisa instead of drifting through a float.
   NepaliMoney multiply(num factor) {
     if (!factor.isFinite) {
       throw RangeError('multiply: non-finite factor');
     }
-    // Multiply in rupee-space; paisa rounding handled via half-up.
-    final r = paisaToRupee(paisa) * factor;
-    return NepaliMoney._(rupeeToPaisa(r));
+    final ratio = toDecimalRatio(factor);
+    return NepaliMoney._(
+      roundRationalToInt(
+        paisa * ratio.numerator,
+        ratio.denominator,
+        RoundingMode.halfUp,
+      ),
+    );
   }
 
   /// Divide by a scalar [divisor]; result rounds to paisa.
+  ///
+  /// Exact BigInt division in paisa space, rounded half-up to the paisa.
   NepaliMoney divide(num divisor) {
     if (!divisor.isFinite || divisor == 0) {
       throw RangeError('divide: invalid divisor $divisor');
     }
-    final r = paisaToRupee(paisa) / divisor;
-    return NepaliMoney._(rupeeToPaisa(r));
+    final ratio = toDecimalRatio(divisor);
+    return NepaliMoney._(
+      roundRationalToInt(
+        paisa * ratio.denominator,
+        ratio.numerator,
+        RoundingMode.halfUp,
+      ),
+    );
   }
 
   /// Negate.
@@ -184,17 +224,16 @@ class NepaliMoney implements Comparable<NepaliMoney> {
     String symbolSpacing = ' ',
     String? separator,
     String? decimal,
-  }) =>
-      fx.formatNPR(
-        rupees,
-        symbol: symbol,
-        precision: precision,
-        rounding: rounding,
-        symbolPosition: symbolPosition,
-        symbolSpacing: symbolSpacing,
-        separator: separator,
-        decimal: decimal,
-      );
+  }) => fx.formatNPR(
+    rupees,
+    symbol: symbol,
+    precision: precision,
+    rounding: rounding,
+    symbolPosition: symbolPosition,
+    symbolSpacing: symbolSpacing,
+    separator: separator,
+    decimal: decimal,
+  );
 
   /// Devanagari NPR format — see [formatNPRDevanagari].
   String formatNPRDevanagari({
@@ -205,17 +244,16 @@ class NepaliMoney implements Comparable<NepaliMoney> {
     String symbolSpacing = ' ',
     String? separator,
     String? decimal,
-  }) =>
-      fx.formatNPRDevanagari(
-        rupees,
-        symbol: symbol,
-        precision: precision,
-        rounding: rounding,
-        symbolPosition: symbolPosition,
-        symbolSpacing: symbolSpacing,
-        separator: separator,
-        decimal: decimal,
-      );
+  }) => fx.formatNPRDevanagari(
+    rupees,
+    symbol: symbol,
+    precision: precision,
+    rounding: rounding,
+    symbolPosition: symbolPosition,
+    symbolSpacing: symbolSpacing,
+    separator: separator,
+    decimal: decimal,
+  );
 
   /// Accounting format — see [formatNPRAccounting].
   String formatNPRAccounting({
@@ -226,30 +264,32 @@ class NepaliMoney implements Comparable<NepaliMoney> {
     String symbolSpacing = ' ',
     String? separator,
     String? decimal,
-  }) =>
-      fx.formatNPRAccounting(
-        rupees,
-        symbol: symbol,
-        precision: precision,
-        rounding: rounding,
-        symbolPosition: symbolPosition,
-        symbolSpacing: symbolSpacing,
-        separator: separator,
-        decimal: decimal,
-      );
+  }) => fx.formatNPRAccounting(
+    rupees,
+    symbol: symbol,
+    precision: precision,
+    rounding: rounding,
+    symbolPosition: symbolPosition,
+    symbolSpacing: symbolSpacing,
+    separator: separator,
+    decimal: decimal,
+  );
 
   /// Compact format — see [fx.formatNPRCompact].
   String formatCompact({
     String symbol = 'Rs.',
     String symbolSpacing = ' ',
+    NprSymbolPosition symbolPosition = NprSymbolPosition.prefix,
+    bool devanagari = false,
     int precision = 1,
-  }) =>
-      fx.formatNPRCompact(
-        rupees,
-        symbol: symbol,
-        symbolSpacing: symbolSpacing,
-        precision: precision,
-      );
+  }) => fx.formatNPRCompact(
+    rupees,
+    symbol: symbol,
+    symbolSpacing: symbolSpacing,
+    symbolPosition: symbolPosition,
+    devanagari: devanagari,
+    precision: precision,
+  );
 
   /// Full Nepali currency words (`'… रुपैयाँ … पैसा मात्र'`).
   String toNepaliWords() => toNepaliCurrencyWords(rupees);

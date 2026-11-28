@@ -1,0 +1,22 @@
+name: Publish to pub.dev
+
+on:
+  push:
+    tags:
+      # Must match the tag pattern configured on pub.dev: v{{version}}
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    permissions:
+      id-token: write   # required for pub.dev OIDC authentication
+    # Use the Dart team's reusable workflow: it validates the package,
+    # builds a hermetic archive and publishes with the OIDC token.
+    # Configure "automated publishing" on pub.dev for this repo with tag
+    # pattern v{{version}}, and optionally require the "pub.dev" environment.
+    uses: dart-lang/setup-dart/.github/workflows/publish.yml@v1
+    with:
+      environment: pub.dev

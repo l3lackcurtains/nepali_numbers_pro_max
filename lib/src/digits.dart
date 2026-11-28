@@ -12,6 +12,7 @@
 
 library;
 
+import 'decimal.dart';
 import 'types.dart';
 import 'util.dart';
 

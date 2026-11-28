@@ -9,6 +9,7 @@
 
 library;
 
+import 'decimal.dart';
 import 'digits.dart';
 import 'round.dart';
 import 'types.dart';
@@ -24,7 +25,7 @@ const List<(double, String, String)> _compactEn = [
   (1e9, ' arab', 'Ar'),
   (1e7, ' crore', 'Cr'),
   (1e5, ' lakh', 'L'),
-  (1e3, 'K', 'K'),
+  (1e3, ' thousand', 'K'),
 ];
 
 /// Compact suffixes — Nepali Devanagari: (base, suffix).
@@ -44,6 +45,7 @@ const List<(double, String)> _compactNe = [
 ///
 /// ```dart
 /// formatCompactEnglish(1234)                    // '1.2K'
+/// formatCompactEnglish(1234, long: true)        // '1.2 thousand'
 /// formatCompactEnglish(125000)                  // '1.3L'
 /// formatCompactEnglish(25000000)                // '2.5Cr'
 /// formatCompactEnglish(25000000, long: true)    // '2.5 crore'

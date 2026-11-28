@@ -13,8 +13,7 @@
 
 library;
 
-import 'dart:math' as math;
-
+import 'decimal.dart';
 import 'types.dart';
 import 'util.dart';
 
@@ -24,55 +23,47 @@ final BigInt _scale = BigInt.from(100);
 /// Round [amount] (rupees) to a given decimal precision.
 /// Default precision = 2 (paisa). Default mode = [RoundingMode.halfUp].
 ///
+/// Rounding is **decimal-exact**: the number is read through its shortest
+/// decimal representation (`value.toString()`), so `1.005` rounds to `1.01`
+/// instead of the `1.00` that naive `round(x * 100)` produces (the binary
+/// value of `1.005` is `1.00499999999999989…`). [rupeeToPaisa] and
+/// `parseAmount` use the same semantics, so formatting and parsing agree.
+///
+/// Modes (applied to the absolute value, then re-signed):
+/// - [RoundingMode.halfUp]   — ties **away from zero** (the invoicing
+///   convention): `-1.005` → `-1.01`
+/// - [RoundingMode.halfDown] — ties **toward zero**: `-1.005` → `-1.00`
+/// - [RoundingMode.halfEven] — ties to the nearest even digit (banker's
+///   rounding): `-1.005` → `-1.00`, `-1.015` → `-1.02`
+/// - [RoundingMode.ceil] — toward +∞: `-1.5` → `-1`
+/// - [RoundingMode.floor] — toward −∞: `-1.5` → `-2`
+/// - [RoundingMode.trunc] — toward zero: `-1.5` → `-1`
+///
+/// The sign of the result follows the *rounded* magnitude, so a negative
+/// amount that rounds to zero has no sign at all.
+///
 /// ```dart
 /// roundPaisa(123.456)                      // 123.46
 /// roundPaisa(123.455, RoundingMode.halfEven) // 123.46 (banker's)
+/// roundPaisa(1.005)                        // 1.01
 /// roundPaisa(123.4)                        // 123.4
 /// ```
-num roundPaisa(num amount,
-    [RoundingMode mode = RoundingMode.halfUp, int precision = 2]) {
+num roundPaisa(
+  num amount, [
+  RoundingMode mode = RoundingMode.halfUp,
+  int precision = 2,
+]) {
   ensureFiniteNumber(amount, 'roundPaisa');
   if (precision < 0) {
     throw RangeError(
       'roundPaisa: precision must be a non-negative integer, got $precision',
     );
   }
-  final factor = math.pow(10, precision).toDouble();
-  final scaled = amount * factor;
-  double rounded;
-  switch (mode) {
-    case RoundingMode.halfUp:
-      rounded = scaled >= 0
-          ? (scaled + 0.5).floorToDouble()
-          : -(-scaled + 0.5).floorToDouble();
-      break;
-    case RoundingMode.halfDown:
-      rounded = scaled >= 0
-          ? (scaled - 0.5).ceilToDouble()
-          : -(-scaled - 0.5).ceilToDouble();
-      break;
-    case RoundingMode.halfEven:
-      final floor = scaled.floorToDouble();
-      final diff = scaled - floor;
-      if (diff < 0.5) {
-        rounded = floor;
-      } else if (diff > 0.5) {
-        rounded = floor + 1;
-      } else {
-        rounded = floor % 2 == 0 ? floor : floor + 1;
-      }
-      break;
-    case RoundingMode.ceil:
-      rounded = scaled.ceilToDouble();
-      break;
-    case RoundingMode.floor:
-      rounded = scaled.floorToDouble();
-      break;
-    case RoundingMode.trunc:
-      rounded = scaled.truncateToDouble();
-      break;
-  }
-  return rounded / factor;
+  final original = toDecimalParts(amount);
+  final parts = roundDecimalParts(original, precision, mode);
+  final value = double.parse(formatDecimalParts(parts, precision));
+  // Keep the sign of a negative zero the way the reference implementation does.
+  return original.negative && value == 0 ? -0.0 : value;
 }
 
 /// Round [amount] to the nearest integer multiple of a scale (e.g. nearest
@@ -90,13 +81,15 @@ num roundToScale(
 }
 
 /// Convert a rupee amount (num) into BigInt paisa, exact to the paisa.
-/// Uses round-half-away-from-zero for sub-paisa noise.
+/// Uses the same decimal-exact semantics as [roundPaisa] (so `1.005` →
+/// `101n`, matching `parseAmount('1.005')`).
 BigInt rupeeToPaisa(num rupee) {
   ensureFiniteNumber(rupee, 'rupeeToPaisa');
-  final sign = rupee < 0 ? -1 : 1;
-  final abs = rupee.abs();
-  final paisa = (abs * 100).round();
-  return BigInt.from(sign * paisa);
+  final parts = toDecimalParts(rupee);
+  final magnitude = BigInt.parse(parts.intPart + parts.fracPart);
+  final denominator = BigInt.from(10).pow(parts.fracPart.length);
+  final signed = parts.negative ? -magnitude : magnitude;
+  return roundRationalToInt(signed * _scale, denominator, RoundingMode.halfUp);
 }
 
 /// Convert BigInt paisa back into a rupee `double` (lossy for huge values).
@@ -121,28 +114,44 @@ RupeePaisa splitRupeePaisa(num amount) {
 }
 
 /// Add two rupee amounts in integer-paisa space (no FP drift).
-num addAmount(num a, num b) =>
-    paisaToRupee(rupeeToPaisa(a) + rupeeToPaisa(b));
+num addAmount(num a, num b) => paisaToRupee(rupeeToPaisa(a) + rupeeToPaisa(b));
 
 /// Subtract [b] from [a] in integer-paisa space.
 num subtractAmount(num a, num b) =>
     paisaToRupee(rupeeToPaisa(a) - rupeeToPaisa(b));
 
 /// Multiply rupee amount by a scalar factor; result is rounded to paisa.
-num multiplyAmount(num a, num factor,
-    [RoundingMode mode = RoundingMode.halfUp]) {
+/// The multiplication is done in paisa space (exact BigInt math), so no
+/// binary drift can creep into the result.
+num multiplyAmount(
+  num a,
+  num factor, [
+  RoundingMode mode = RoundingMode.halfUp,
+]) {
   ensureFiniteNumber(a, 'multiplyAmount');
   ensureFiniteNumber(factor, 'multiplyAmount');
-  return roundPaisa(a * factor, mode);
+  final ratio = toDecimalRatio(factor);
+  final paisa = rupeeToPaisa(a);
+  return paisaToRupee(
+    roundRationalToInt(paisa * ratio.numerator, ratio.denominator, mode),
+  );
 }
 
 /// Divide rupee amount by a scalar; result is rounded to paisa.
-num divideAmount(num a, num divisor,
-    [RoundingMode mode = RoundingMode.halfUp]) {
+/// The division is done in paisa space (exact BigInt math).
+num divideAmount(
+  num a,
+  num divisor, [
+  RoundingMode mode = RoundingMode.halfUp,
+]) {
   ensureFiniteNumber(a, 'divideAmount');
   ensureFiniteNumber(divisor, 'divideAmount');
   if (divisor == 0) throw RangeError('divideAmount: divisor is zero');
-  return roundPaisa(a / divisor, mode);
+  final ratio = toDecimalRatio(divisor);
+  final paisa = rupeeToPaisa(a);
+  return paisaToRupee(
+    roundRationalToInt(paisa * ratio.denominator, ratio.numerator, mode),
+  );
 }
 
 /// Split a rupee amount into [n] parts that sum exactly to the original

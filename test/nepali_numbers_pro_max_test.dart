@@ -307,10 +307,7 @@ void main() {
     });
 
     test('BigInt support', () {
-      expect(
-        toNepaliWords(BigInt.parse('100000000000000000000')),
-        'दश महाशंख',
-      );
+      expect(toNepaliWords(BigInt.parse('100000000000000000000')), 'दश महाशंख');
     });
   });
 
@@ -359,17 +356,11 @@ void main() {
         toNepaliCurrencyWordsWithoutMatra(1234),
         'एक हजार दुई सय चौँतीस रुपैयाँ',
       );
-      expect(
-        toNepaliCurrencyWordsBare(1234.5),
-        'एक हजार दुई सय चौँतीस पचास',
-      );
+      expect(toNepaliCurrencyWordsBare(1234.5), 'एक हजार दुई सय चौँतीस पचास');
     });
 
     test('negative', () {
-      expect(
-        toNepaliCurrencyWords(-100),
-        'ऋणात्मक एक सय रुपैयाँ मात्र',
-      );
+      expect(toNepaliCurrencyWords(-100), 'ऋणात्मक एक सय रुपैयाँ मात्र');
     });
   });
 
@@ -571,7 +562,7 @@ void main() {
     });
 
     test('Nepali high uses suffix', () {
-      expect(toNepaliOrdinal(11), 'एघारऔँ');
+      expect(toNepaliOrdinal(11), 'एघारौँ');
     });
 
     test('English suffix', () {

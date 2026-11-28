@@ -6,7 +6,7 @@
 /// parseNepaliWords('एक करोड पच्चीस लाख')   // BigInt.parse('12500000')
 /// parseEnglishWordsNepaliSystem('one crore twenty-five lakh')
 /// // BigInt.parse('12500000')
-/// parseAmount('रु. १,२३,४५६.७८')
+/// parseAmount('रु. १२,३४,५६७.८९')
 /// // ParsedAmount(paisa: 12345678, value: 123456.78, negative: false)
 /// ```
 
@@ -27,12 +27,15 @@ Map<String, BigInt> _buildNeWordMap() {
   for (var i = 0; i < kNepaliOnes.length; i++) {
     m[kNepaliOnes[i]] = BigInt.from(i);
   }
-  // hundred
+  // hundred — "सय" is the generated form, "सौ" the Sanskritic spelling
   m[kNepaliHundred] = BigInt.from(100);
+  m['सौ'] = BigInt.from(100);
   // scales
   for (final s in kScales) {
     m[s.nameNe] = BigInt.from(10).pow(s.power);
   }
+  // "खरब" is a common alternative spelling of "खर्ब" (kharab)
+  m['खरब'] = BigInt.from(10).pow(11);
   return m;
 }
 
@@ -56,22 +59,38 @@ Map<String, BigInt> _buildEnWordMap() {
 
 /// Parse Nepali words into a BigInt value. Handles `र` connectors, leading
 /// `ऋणात्मक` for negatives, embedded ASCII/Devanagari digits, and the
-/// rupaiyaa / paisa / matra labels (which are stripped with their associated
-/// values).
+/// rupaiyaa / paisa / matra labels.
 ///
-/// For currency strings with both rupee + paisa, use
-/// [parseNepaliCurrencyWords] which returns a structured `RupeePaisa`.
+/// Both spellings of hundred are accepted (`सय` and `सौ`), as is `खरब` for
+/// `खर्ब` (kharab).
+///
+/// Currency text is read at **whole-rupee** granularity: the paisa part is a
+/// fraction of a rupee and cannot be represented by a BigInt rupee amount, so
+/// parsing stops at the paisa label. Use [parseNepaliCurrencyWords] to get
+/// the `{rupee, paisa}` split instead.
 ///
 /// ```dart
 /// parseNepaliWords('एक करोड पच्चीस लाख')   // BigInt.parse('12500000')
 /// parseNepaliWords('दुई हजार एक सय पच्चीस') // BigInt.parse('2125')
+/// parseNepaliWords('एक सौ पच्चीस')         // BigInt.parse('125')
+/// parseNepaliWords('एक हजार रुपैयाँ पच्चीस पैसा मात्र') // BigInt.parse('1000')
 /// ```
-BigInt parseNepaliWords(String input) =>
-    _parseWordsCore(input, _neWordToValue, [kNegativeNe], [kAndNe]);
+BigInt parseNepaliWords(String input) => _parseWordsCore(
+  input,
+  _neWordToValue,
+  [kNegativeNe],
+  [kAndNe],
+  kRupeeWordNe,
+);
 
 /// Parse English (Indian-system) words into a BigInt value.
-BigInt parseEnglishWordsNepaliSystem(String input) =>
-    _parseWordsCore(input.toLowerCase(), _enWordToValue, [kNegativeEn], [kAndEn]);
+BigInt parseEnglishWordsNepaliSystem(String input) => _parseWordsCore(
+  input.toLowerCase(),
+  _enWordToValue,
+  [kNegativeEn],
+  [kAndEn],
+  kRupeeWordEn,
+);
 
 final RegExp _wordSeparatorRE = RegExp('[,،।]');
 final RegExp _embeddedNumeralRE = RegExp(r'^[0-9०-९]+$');
@@ -81,9 +100,15 @@ BigInt _parseWordsCore(
   Map<String, BigInt> table,
   List<String> negatives,
   List<String> connectors,
+  String rupeeWord,
 ) {
+  // Currency text ("… रुपैयाँ … पैसा मात्र") is read at whole-rupee
+  // granularity: the paisa part is a fraction of a rupee and cannot be
+  // represented by a BigInt rupee amount, so only the rupee part is read.
+  final rupeeIdx = input.indexOf(rupeeWord);
+  final source = rupeeIdx >= 0 ? input.substring(0, rupeeIdx) : input;
   // Tokenize on whitespace, hyphens, commas. Strip empty.
-  final rawTokens = input
+  final rawTokens = source
       .replaceAll(_wordSeparatorRE, ' ')
       .replaceAll('-', ' ')
       .split(RegExp(r'\s+'))
@@ -119,6 +144,13 @@ BigInt _parseWordsCore(
   var any = false;
 
   for (final tok in rawTokens) {
+    // A paisa label can only show up when the text has no rupee label; the
+    // words before it are a paisa amount, which a rupee parser cannot
+    // represent — stop there instead of reporting a wrong rupee value.
+    if (tok == kPaisaWordNe || tok == kPaisaWordEn) {
+      current = BigInt.zero;
+      break;
+    }
     if (ignore.contains(tok)) continue;
     // Embedded numerals (e.g., "२५ लाख").
     if (_embeddedNumeralRE.hasMatch(tok)) {
@@ -150,19 +182,35 @@ BigInt _parseWordsCore(
 
 /// Parse Nepali currency words into structured rupee + paisa.
 ///
+/// The paisa part must be between 0 and 99; anything larger is rejected with
+/// a [RangeError].
+///
 /// ```dart
 /// parseNepaliCurrencyWords('एक हजार रुपैयाँ पच्चीस पैसा मात्र')
 /// // RupeePaisa(1000, 25, negative: false)
 /// ```
-RupeePaisa parseNepaliCurrencyWords(String input) =>
-    _parseCurrencyWordsCore(input, kRupeeWordNe, kPaisaWordNe, _neWordToValue,
-        [kNegativeNe], [kAndNe]);
+RupeePaisa parseNepaliCurrencyWords(String input) => _parseCurrencyWordsCore(
+  input,
+  kRupeeWordNe,
+  kPaisaWordNe,
+  _neWordToValue,
+  [kNegativeNe],
+  [kAndNe],
+  'parseNepaliCurrencyWords',
+);
 
 /// Parse English (Indian-system) currency words into structured rupee +
 /// paisa.
 RupeePaisa parseEnglishCurrencyWordsNepaliSystem(String input) =>
-    _parseCurrencyWordsCore(input.toLowerCase(), kRupeeWordEn, kPaisaWordEn,
-        _enWordToValue, [kNegativeEn], [kAndEn]);
+    _parseCurrencyWordsCore(
+      input.toLowerCase(),
+      kRupeeWordEn,
+      kPaisaWordEn,
+      _enWordToValue,
+      [kNegativeEn],
+      [kAndEn],
+      'parseEnglishCurrencyWordsNepaliSystem',
+    );
 
 RupeePaisa _parseCurrencyWordsCore(
   String input,
@@ -171,13 +219,14 @@ RupeePaisa _parseCurrencyWordsCore(
   Map<String, BigInt> table,
   List<String> negatives,
   List<String> connectors,
+  String fnName,
 ) {
   final rupeeIdx = input.indexOf(rupeeWord);
   final paisaIdx = input.indexOf(paisaWord);
 
   if (rupeeIdx == -1 && paisaIdx == -1) {
     // No labels — treat whole input as rupees.
-    final r = _parseWordsCore(input, table, negatives, connectors);
+    final r = _parseWordsCore(input, table, negatives, connectors, rupeeWord);
     return RupeePaisa(r.isNegative ? -r : r, 0, r.isNegative);
   }
 
@@ -195,16 +244,22 @@ RupeePaisa _parseCurrencyWordsCore(
   }
 
   final rupeeVal = rupeePart.trim().isNotEmpty
-      ? _parseWordsCore(rupeePart, table, negatives, connectors)
+      ? _parseWordsCore(rupeePart, table, negatives, connectors, rupeeWord)
       : BigInt.zero;
   final paisaVal = paisaPart.trim().isNotEmpty
-      ? _parseWordsCore(paisaPart, table, negatives, connectors)
+      ? _parseWordsCore(paisaPart, table, negatives, connectors, paisaWord)
       : BigInt.zero;
 
   final negative = rupeeVal.isNegative || paisaVal.isNegative;
+  final paisaMagnitude = paisaVal.isNegative ? -paisaVal : paisaVal;
+  if (paisaMagnitude > BigInt.from(99)) {
+    throw RangeError(
+      '$fnName: paisa must be between 0 and 99, got $paisaMagnitude',
+    );
+  }
   return RupeePaisa(
     rupeeVal.isNegative ? -rupeeVal : rupeeVal,
-    (paisaVal.isNegative ? -paisaVal : paisaVal).toInt(),
+    paisaMagnitude.toInt(),
     negative,
   );
 }
@@ -218,6 +273,9 @@ final RegExp _asciiDigitStringRE = RegExp(r'^[0-9]+([.,][0-9]+)*$');
 
 /// Parse a possibly-formatted amount string (Devanagari, ASCII, with NPR
 /// symbol, Indian commas) into structured paisa-precision data.
+///
+/// A minus sign always means "negative" — it does not cancel out the
+/// accounting-style parentheses of `(-100)`.
 ///
 /// ```dart
 /// parseAmount('Rs. 1,23,456.78')
@@ -244,7 +302,9 @@ ParsedAmount parseAmount(String raw) {
     s = s.substring(1, s.length - 1);
   }
   if (s.startsWith('-')) {
-    negative = !negative;
+    // A minus sign always means "negative" — it must not cancel out the
+    // accounting-style parentheses of "(-100)".
+    negative = true;
     s = s.substring(1);
   } else if (s.startsWith('+')) {
     s = s.substring(1);
@@ -290,7 +350,8 @@ ParsedAmount parseAmount(String raw) {
     }
   }
 
-  final paisa = BigInt.parse(intPart) * BigInt.from(100) + BigInt.parse(paisaStr);
+  final paisa =
+      BigInt.parse(intPart) * BigInt.from(100) + BigInt.parse(paisaStr);
   final signedPaisa = negative ? -paisa : paisa;
   return ParsedAmount(
     signedPaisa,

@@ -8,6 +8,11 @@
 /// All functions are string-pure (no `Intl.NumberFormat` dependency) so they
 /// behave identically across platforms.
 ///
+/// String inputs are parsed as numeric literals: grouping separators are
+/// stripped (`1,23,456` → `1,23,456`), exponent notation is expanded
+/// (`1e21` → `1,00,00,00,00,00,00,00,00,00,000`), and anything that is not
+/// a number raises an error.
+///
 /// ```dart
 /// groupNepali(12345678)            // '1,23,45,678'
 /// groupWestern(12345678)           // '12,345,678'
@@ -17,11 +22,31 @@
 
 library;
 
+import 'decimal.dart';
 import 'digits.dart';
-import 'util.dart';
 
 /// The result of [compareGrouping].
 typedef GroupingComparison = ({String nepali, String western});
+
+/// Grouping separators that are stripped from a numeric string.
+final RegExp _groupingSeparatorRE = RegExp('[,،_\\s]');
+
+/// Matches a plain numeric literal (ASCII or Devanagari digits), signed
+/// and/or in exponent form.
+final RegExp _numericLiteralRE = RegExp(
+  r'^[+-]?(?:[0-9०-९]+(?:\.[0-9०-९]*)?|\.[0-9०-९]+)(?:[eE][+-]?[0-9०-९]+)?$',
+);
+
+/// Normalise a numeric *string* input: drop grouping separators
+/// (`1,23,456` → `123456`), expand exponent notation (`1e21` →
+/// `1000000000000000000000`) and reject anything that is not a number.
+String _normalizeNumericString(String input) {
+  final cleaned = input.trim().replaceAll(_groupingSeparatorRE, '');
+  if (!_numericLiteralRE.hasMatch(cleaned)) {
+    throw ArgumentError('grouping: expected a numeric string, got "$input"');
+  }
+  return expandExponential(cleaned);
+}
 
 /// Convert numeric input to its sign + integer + fraction string parts.
 ({String sign, String intPart, String fracPart}) _splitParts(Object n) {
@@ -33,29 +58,37 @@ typedef GroupingComparison = ({String nepali, String western});
   final raw = switch (n) {
     num() when n.isFinite => jsNumToString(n),
     num() => throw RangeError('grouping: non-finite number $n'),
-    String s => s.trim(),
+    final String s => _normalizeNumericString(s),
     _ => throw ArgumentError(
-        'grouping: expected num, BigInt, or String, got ${n.runtimeType}',
-      ),
+      'grouping: expected num, BigInt, or String, got ${n.runtimeType}',
+    ),
   };
+  return _splitNumericText(raw);
+}
+
+/// Split an unsigned numeric literal into its integer + fraction parts.
+({String sign, String intPart, String fracPart}) _splitNumericText(String raw) {
   final negative = raw.startsWith('-');
   final stripped = negative
       ? raw.substring(1)
       : raw.startsWith('+')
-          ? raw.substring(1)
-          : raw;
-  final dotIdx = stripped.indexOf('.');
+      ? raw.substring(1)
+      : raw;
+  // The sign is removed first so that exponent notation ("-1e21") expands.
+  final expanded = expandExponential(stripped);
+  final dotIdx = expanded.indexOf('.');
   if (dotIdx == -1) {
-    return (sign: negative ? '-' : '', intPart: stripped, fracPart: '');
+    return (sign: negative ? '-' : '', intPart: expanded, fracPart: '');
   }
   return (
     sign: negative ? '-' : '',
-    intPart: stripped.substring(0, dotIdx),
-    fracPart: stripped.substring(dotIdx + 1),
+    intPart: expanded.substring(0, dotIdx),
+    fracPart: expanded.substring(dotIdx + 1),
   );
 }
 
 /// Apply 3-2-2-2 grouping to a digit string [intPart] (no sign, no decimal).
+/// Works for ASCII and Devanagari digits alike.
 String _applyIndianGrouping(String intPart, String sep) {
   if (intPart.length <= 3) return intPart;
   final head = intPart.substring(0, intPart.length - 3);
@@ -92,6 +125,8 @@ String _applyWesternGrouping(String intPart, String sep) {
 /// groupNepali(12345678)   // '1,23,45,678'
 /// groupNepali(-1234.5)    // '-1,234.5'
 /// groupNepali(BigInt.zero) // '0'
+/// groupNepali('1,23,456') // '1,23,456'
+/// groupNepali('1e21')     // '1,00,00,00,00,00,00,00,00,00,000'
 /// ```
 String groupNepali(Object n, {String separator = ',', String decimal = '.'}) {
   final parts = _splitParts(n);
@@ -111,11 +146,7 @@ String groupNepaliDevanagari(
 
 /// Western 3-3-3 grouping (`12,345,678`). Provided for completeness — most
 /// Nepali contexts want [groupNepali] instead.
-String groupWestern(
-  Object n, {
-  String separator = ',',
-  String decimal = '.',
-}) {
+String groupWestern(Object n, {String separator = ',', String decimal = '.'}) {
   final parts = _splitParts(n);
   final grouped = _applyWesternGrouping(parts.intPart, separator);
   return parts.fracPart.isEmpty

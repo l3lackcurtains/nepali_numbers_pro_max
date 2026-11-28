@@ -4,6 +4,7 @@
 library;
 
 import 'constants.dart';
+import 'decimal.dart';
 
 /// Convert a single Devanagari digit char to its ASCII counterpart, or `null`.
 String? devanagariCharToAscii(String ch) {
@@ -24,9 +25,6 @@ bool isAsciiDigit(String ch) => ch.length == 1 && kAsciiDigits.contains(ch);
 bool isDevanagariDigit(String ch) =>
     ch.length == 1 && kDevanagariDigits.contains(ch);
 
-/// True if `ch` is any digit (ASCII or Devanagari).
-bool isAnyDigit(String ch) => isAsciiDigit(ch) || isDevanagariDigit(ch);
-
 /// Coerce input to a finite number, or throw a clear error.
 num ensureFiniteNumber(num n, String fnName) {
   if (!n.isFinite) {
@@ -38,8 +36,14 @@ num ensureFiniteNumber(num n, String fnName) {
 /// The result of [absBigInt]: absolute value plus sign flag.
 typedef AbsBigInt = ({BigInt abs, bool negative});
 
+/// Matches a plain numeric literal with an optional fraction part.
+final RegExp _numericStringRE = RegExp(r'^([+-]?)(\d+)(?:\.(\d+))?$');
+
 /// Convert a num/BigInt/numeric String to a non-negative BigInt absolute
 /// value, plus sign flag.
+///
+/// String input may carry a sign, a fraction part (truncated toward zero) or
+/// exponent notation (`1e21`); anything else is rejected with a clear error.
 AbsBigInt absBigInt(Object value) {
   if (value is BigInt) {
     return value.isNegative
@@ -50,39 +54,27 @@ AbsBigInt absBigInt(Object value) {
     if (!value.isFinite) {
       throw RangeError('absBigInt: non-finite number $value');
     }
-    final trunc = BigInt.from(value.abs().truncate());
-    return (abs: trunc, negative: value.isNegative);
+    // `truncateToDouble` keeps the value exact for magnitudes beyond the
+    // 64-bit `int` range; `BigInt.from` then converts it without loss.
+    final trunc = BigInt.from(value.abs().truncateToDouble());
+    return (abs: trunc, negative: value < 0);
   }
   if (value is String) {
     final s = value.trim();
     if (s.isEmpty) {
       throw ArgumentError('absBigInt: empty string');
     }
-    BigInt parseBody(String body) {
-      try {
-        return BigInt.parse(body);
-      } on FormatException {
-        throw FormatException(
-          'absBigInt: cannot parse "$value" as an integer',
-        );
-      }
+    final m = _numericStringRE.firstMatch(expandExponential(s));
+    if (m == null) {
+      throw ArgumentError('absBigInt: expected a numeric string, got "$value"');
     }
-
-    if (s.startsWith('-')) {
-      return (abs: parseBody(s.substring(1)), negative: true);
-    }
-    if (s.startsWith('+')) {
-      return (abs: parseBody(s.substring(1)), negative: false);
-    }
-    return (abs: parseBody(s), negative: false);
+    // Fractional digits are truncated (toward zero), matching the number path.
+    return (abs: BigInt.parse(m.group(2)!), negative: m.group(1) == '-');
   }
   throw ArgumentError(
     'absBigInt: expected num, BigInt, or String, got ${value.runtimeType}',
   );
 }
-
-/// BigInt power of ten.
-BigInt bigPow10(int n) => BigInt.from(10).pow(n);
 
 /// The result of [splitIndianGroups].
 typedef IndianGroups = ({int small, List<int> pairs});
@@ -104,15 +96,4 @@ IndianGroups splitIndianGroups(BigInt n) {
     rest = rest ~/ b100;
   }
   return (small: small, pairs: pairs);
-}
-
-/// JavaScript-style number → string for cosmetic output: whole values render
-/// without a trailing `.0` (`99.0` → `"99"`), fractional values use the
-/// shortest round-trip form (`1.5` → `"1.5"`).
-String jsNumToString(num v) {
-  if (v is! double) return v.toString();
-  if (v.isFinite && v == v.truncateToDouble()) {
-    return v.truncate().toString();
-  }
-  return v.toString();
 }
